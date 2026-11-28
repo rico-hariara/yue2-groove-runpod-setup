@@ -1,43 +1,54 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Prevent cross-filesystem hardlink warnings when uv cache is on container root
+# and virtual environments reside on the /workspace volume disk.
+export UV_LINK_MODE=copy
+
 # ==============================================================================
-# yue2_groove & SheetSage2 Unified Setup Script (RunPod Community / RTX 5000 Ada)
+# yue2_groove & SheetSage2 Unified Setup Script (RunPod Community)
 # ==============================================================================
-# Designed for fresh RunPod Community sessions where system files and data are
-# rebuilt on each run, targeting RTX 5000 Ada (Ada Lovelace) GPUs on a
-# pytorch:2.2.0-cu1300-torch2121-ubuntu2404 container image.
+# Designed for RunPod Community sessions working inside the default /workspace
+# volume disk across interchangeable NVIDIA GPUs (e.g., RTX 3090, RTX 4090,
+# RTX 5000 Ada, RTX 5090, L40S, A100) on official RunPod PyTorch images with
+# CUDA 12.8.1+ support.
+#
+# Execution order for full setup:
+#   1. Check host/container CUDA & GPU availability early (fail-fast)
+#   2. Prepare /workspace/yue2_groove and pull source from REPO_URL first
+#   3. Create .venv and .venv-sheetsage2 virtual environments (Python 3.12)
+#   4. Inspect repository requirements and install main app + SheetSage2 deps
+#   5. Save pinned packages, verify environment, and launch UI (unless --no-ui)
 #
 # Usage:
 #   chmod +x setup_yue2_sheetsage2.sh
-#   ./setup_yue2_sheetsage2.sh              # Full fresh setup + verify + start UI
-#   ./setup_yue2_sheetsage2.sh --no-ui      # Full fresh setup + verify only (no UI)
+#   ./setup_yue2_sheetsage2.sh              # Full setup + verify + start UI
+#   ./setup_yue2_sheetsage2.sh --no-ui      # Full setup + verify only (no UI)
 #   ./setup_yue2_sheetsage2.sh --restore    # Reinstall core .venv-sheetsage2 packages
 #   ./setup_yue2_sheetsage2.sh --pin        # Save pinned packages to sheetsage2-pinned.txt
 #
 # Environment variables:
-#   YUE2_TORCH_INDEX_URL -> Wheel index URL (default: https://download.pytorch.org/whl/cu124)
+#   YUE2_REPO_URL        -> yue2_groove repository URL
+#                          (default: https://github.com/deadjoe/yue2_groove.git)
+#   YUE2_TORCH_INDEX_URL -> Wheel index URL (default: https://download.pytorch.org/whl/cu128)
 #   YUE2_TORCH_SPEC      -> PyTorch package spec (default: torch)
 #   YUE2_TORCHVISION_VER -> Optional torchvision version pin (empty for auto-matching)
-#   YUE2_REPO_URL        -> yue2_groove repository URL (optional)
 #   YUE2_HOST            -> UI host (default: 0.0.0.0)
 #   YUE2_PORT            -> UI port (default: 7860)
 #   YUE2_TAB             -> Initial UI tab (default: 1)
 # ==============================================================================
 
-WORKSPACE_DIR="/workspace"
-REPO_DIR="${WORKSPACE_DIR}/yue2_groove"
-REPO_URL="${YUE2_REPO_URL:-}"
+REPO_DIR="/workspace/yue2_groove"
+REPO_URL="${YUE2_REPO_URL:-https://github.com/deadjoe/yue2_groove.git}"
 VENV_MAIN="${REPO_DIR}/.venv"
 VENV_SHEETSAGE2="${REPO_DIR}/.venv-sheetsage2"
 PY_SHEETSAGE2="${VENV_SHEETSAGE2}/bin/python"
 PY_MAIN="${VENV_MAIN}/bin/python"
 PIN_FILE="${REPO_DIR}/sheetsage2-pinned.txt"
 
-# PyTorch & CUDA configuration tailored for RTX 5000 Ada on a
-# pytorch:2.2.0-cu1300-torch2121-ubuntu2404 image; override via environment
-# variables if specific wheel versions are needed.
-TORCH_INDEX_URL="${YUE2_TORCH_INDEX_URL:-https://download.pytorch.org/whl/cu124}"
+# PyTorch & CUDA configuration aligned with CUDA 12.8+ (cu128) for broad
+# compatibility across Ampere, Ada Lovelace, and Blackwell GPUs on RunPod.
+TORCH_INDEX_URL="${YUE2_TORCH_INDEX_URL:-https://download.pytorch.org/whl/cu128}"
 TORCH_SPEC="${YUE2_TORCH_SPEC:-torch}"
 TORCHVISION_VER="${YUE2_TORCHVISION_VER:-}"
 TRANSFORMERS_VER="4.49.0"
@@ -50,6 +61,35 @@ TAB="${YUE2_TAB:-1}"
 
 log() {
   printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"
+}
+
+# Step 1: Fail fast if nvidia-smi is missing or PyTorch cannot initialize CUDA.
+check_cuda_compatibility() {
+  log "Checking CUDA driver and GPU availability before setup..."
+
+  if ! command -v nvidia-smi >/dev/null 2>&1; then
+    log "ERROR: nvidia-smi not found. Cannot verify NVIDIA GPU driver."
+    exit 1
+  fi
+
+  nvidia-smi --query-gpu=index,name,driver_version,memory.total --format=csv,noheader || {
+    log "ERROR: nvidia-smi failed to query GPU state."
+    exit 1
+  }
+
+  if command -v python3 >/dev/null 2>&1 && python3 -c "import torch" >/dev/null 2>&1; then
+    python3 -c "
+import sys, torch
+cuda_ok = torch.cuda.is_available()
+print('preflight_torch:', torch.__version__, '| cuda_available:', cuda_ok, '| cuda_version:', torch.version.cuda)
+if not cuda_ok:
+    print('ERROR: CUDA is not available in Python runtime (check NVIDIA_VISIBLE_DEVICES or RunPod node).', file=sys.stderr)
+    sys.exit(1)
+print('preflight_gpu:', torch.cuda.get_device_name(0))
+"
+  else
+    log "System python3 has no preinstalled torch; proceeding with nvidia-smi check and venv setup."
+  fi
 }
 
 ensure_uv() {
@@ -66,30 +106,54 @@ ensure_uv() {
   fi
 }
 
+# Step 2: /workspace exists by default on RunPod; ensure target directory exists
+# and pull source code from REPO_URL first so repository files are ready to inspect.
 prepare_workspace_dir() {
-  mkdir -p "${WORKSPACE_DIR}"
+  mkdir -p "${REPO_DIR}"
+  cd "${REPO_DIR}"
 
-  if [ -d "${REPO_DIR}" ] && [ "$(ls -A "${REPO_DIR}" 2>/dev/null)" ]; then
-    log "Directory ${REPO_DIR} already exists and is non-empty."
-    cd "${REPO_DIR}"
+  if [ -z "${REPO_URL}" ]; then
+    log "YUE2_REPO_URL is empty; using existing directory ${REPO_DIR}."
     return 0
   fi
 
-  mkdir -p "${REPO_DIR}"
-  if [ -n "${REPO_URL}" ]; then
-    log "Cloning yue2_groove repository from ${REPO_URL}..."
-    if GIT_TERMINAL_PROMPT=0 git clone "${REPO_URL}" "${REPO_DIR}"; then
-      log "Repository cloned successfully into ${REPO_DIR}."
+  if [ -d "${REPO_DIR}/.git" ]; then
+    log "Existing git repository detected in ${REPO_DIR}; fetching latest updates..."
+    if GIT_TERMINAL_PROMPT=0 git fetch --all --prune && GIT_TERMINAL_PROMPT=0 git pull --ff-only; then
+      log "Updated repository in ${REPO_DIR}."
     else
-      log "WARNING: Failed to clone ${REPO_URL}. Continuing with empty ${REPO_DIR}."
+      log "WARNING: Could not fast-forward pull in ${REPO_DIR}; keeping current working tree."
+    fi
+    return 0
+  fi
+
+  if [ -z "$(ls -A "${REPO_DIR}" 2>/dev/null)" ]; then
+    log "Cloning yue2_groove repository from ${REPO_URL} into ${REPO_DIR}..."
+    if GIT_TERMINAL_PROMPT=0 git clone "${REPO_URL}" "${REPO_DIR}"; then
+      log "Cloned ${REPO_URL} into ${REPO_DIR}."
+    else
+      log "WARNING: Failed to clone ${REPO_URL}."
     fi
   else
-    log "YUE2_REPO_URL is not set; using working directory ${REPO_DIR}."
+    log "Initializing git repository in non-empty ${REPO_DIR} and fetching ${REPO_URL}..."
+    GIT_TERMINAL_PROMPT=0 git init
+    git remote add origin "${REPO_URL}" 2>/dev/null || git remote set-url origin "${REPO_URL}"
+    if GIT_TERMINAL_PROMPT=0 git fetch --all --prune; then
+      if git show-ref --verify --quiet refs/remotes/origin/main; then
+        git checkout -B main origin/main
+      elif git show-ref --verify --quiet refs/remotes/origin/master; then
+        git checkout -B master origin/master
+      fi
+      log "Checked out yue2_groove source into ${REPO_DIR}."
+    else
+      log "WARNING: Failed to fetch from ${REPO_URL}."
+    fi
   fi
 
   cd "${REPO_DIR}"
 }
 
+# Step 3: Create isolated Python 3.12 virtual environments inside /workspace/yue2_groove.
 ensure_venvs() {
   ensure_uv
   cd "${REPO_DIR}"
@@ -129,8 +193,24 @@ install_torch_in_sheetsage2() {
   fi
 }
 
-# Fresh install of SheetSage2 dependencies on every RunPod Community run so
-# ephemeral container environments always get a clean, consistent build.
+# Step 4a: Inspect repository files and install main application dependencies into .venv.
+install_main_app_deps() {
+  cd "${REPO_DIR}"
+
+  if [ -f "pyproject.toml" ] || [ -f "setup.py" ]; then
+    log "Found packaging manifest in ${REPO_DIR}; installing yue2_groove into ${VENV_MAIN}..."
+    uv pip install --no-config --python "${PY_MAIN}" -e . --no-build-isolation || \
+      uv pip install --no-config --python "${PY_MAIN}" -e .
+  elif [ -f "requirements.txt" ]; then
+    log "Found requirements.txt in ${REPO_DIR}; installing dependencies into ${VENV_MAIN}..."
+    uv pip install --no-config --python "${PY_MAIN}" --force-reinstall --no-cache -r requirements.txt
+  else
+    log "No packaging or requirements file found in ${REPO_DIR}; inspect repository files before main app install."
+  fi
+}
+
+# Step 4b: Fresh install of SheetSage2 dependencies on every RunPod Community run
+# so ephemeral container environments always get a clean, consistent build.
 install_sheetsage2_deps() {
   ensure_uv
   if [ ! -x "${PY_SHEETSAGE2}" ]; then
@@ -153,22 +233,6 @@ install_sheetsage2_deps() {
     "huggingface-hub==${HF_HUB_VER}"
 }
 
-# Install main application dependencies into .venv when repository files exist.
-install_main_app_deps() {
-  cd "${REPO_DIR}"
-
-  if [ -f "pyproject.toml" ] || [ -f "setup.py" ]; then
-    log "Installing yue2_groove package into ${VENV_MAIN}..."
-    uv pip install --no-config --python "${PY_MAIN}" -e . --no-build-isolation || \
-      uv pip install --no-config --python "${PY_MAIN}" -e .
-  elif [ -f "requirements.txt" ]; then
-    log "Installing main application requirements into ${VENV_MAIN}..."
-    uv pip install --no-config --python "${PY_MAIN}" --force-reinstall --no-cache -r requirements.txt
-  else
-    log "No packaging or requirements file found in ${REPO_DIR}; skipping main app install."
-  fi
-}
-
 pin_packages() {
   ensure_uv
   if [ ! -x "${PY_SHEETSAGE2}" ]; then
@@ -182,23 +246,27 @@ pin_packages() {
   cat "${PIN_FILE}"
 }
 
-# Verify installed package versions, CUDA availability, and detected GPU details.
+# Step 5a: Verify installed package versions, CUDA availability, and GPU details.
 verify_environment() {
   log "Verifying core package versions and GPU availability in ${VENV_SHEETSAGE2}..."
   "${PY_SHEETSAGE2}" -c "
-import os, site, glob
+import os, sys, site, glob
 nvidia_libs = [p for sp in site.getsitepackages() for p in glob.glob(os.path.join(sp, 'nvidia', '*', 'lib'))]
 if nvidia_libs:
     os.environ['LD_LIBRARY_PATH'] = ':'.join(nvidia_libs + ([os.environ['LD_LIBRARY_PATH']] if os.environ.get('LD_LIBRARY_PATH') else []))
 import torch, torchvision, transformers, tokenizers, huggingface_hub
 print('torch:', torch.__version__, '| torchvision:', torchvision.__version__, '| transformers:', transformers.__version__, '| tokenizers:', tokenizers.__version__, '| huggingface-hub:', huggingface_hub.__version__)
-print('cuda_available:', torch.cuda.is_available(), '| cuda_version:', torch.version.cuda)
-if torch.cuda.is_available():
-    props = torch.cuda.get_device_properties(0)
-    print('gpu_name:', torch.cuda.get_device_name(0), '| vram_gb:', round(props.total_memory / (1024**3), 2))
+cuda_ok = torch.cuda.is_available()
+print('cuda_available:', cuda_ok, '| cuda_version:', torch.version.cuda)
+if not cuda_ok:
+    print('ERROR: CUDA is not available inside this container (check NVIDIA_VISIBLE_DEVICES or RunPod host driver).', file=sys.stderr)
+    sys.exit(1)
+props = torch.cuda.get_device_properties(0)
+print('gpu_name:', torch.cuda.get_device_name(0), '| vram_gb:', round(props.total_memory / (1024**3), 2))
 "
 }
 
+# Step 5b: Launch yue2_groove UI if available.
 start_ui() {
   cd "${REPO_DIR}"
 
@@ -217,6 +285,7 @@ MODE="${1:-full}"
 
 case "${MODE}" in
   --restore)
+    check_cuda_compatibility
     install_sheetsage2_deps
     verify_environment
     log "SheetSage2 dependency restore complete."
@@ -225,6 +294,7 @@ case "${MODE}" in
     pin_packages
     ;;
   --no-ui)
+    check_cuda_compatibility
     prepare_workspace_dir
     ensure_venvs
     install_main_app_deps
@@ -234,6 +304,7 @@ case "${MODE}" in
     log "Setup complete (--no-ui mode)."
     ;;
   full|"")
+    check_cuda_compatibility
     prepare_workspace_dir
     ensure_venvs
     install_main_app_deps
