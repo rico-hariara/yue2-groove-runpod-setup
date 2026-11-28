@@ -108,7 +108,7 @@ install_sheetsage2_deps() {
 
   log "Installing ${TORCH_SPEC} and torchvision==${TORCHVISION_VER} from cu132 index..."
   uv pip install --no-config --python "${PY_SHEETSAGE2}" \
-    --no-deps --force-reinstall \
+    --force-reinstall \
     --index-url "${TORCH_INDEX_URL}" \
     "${TORCH_SPEC}" \
     "torchvision==${TORCHVISION_VER}"
