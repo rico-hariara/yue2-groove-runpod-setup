@@ -141,7 +141,7 @@ pin_packages() {
 
 verify_environment() {
   log "Verifying core package versions in ${VENV_SHEETSAGE2}..."
-  "${PY_SHEETSAGE2}" -c "import torch, torchvision, transformers, tokenizers, huggingface_hub; print('torch:', torch.__version__, '| torchvision:', torchvision.__version__, '| transformers:', transformers.__version__, '| tokenizers:', tokenizers.__version__, '| huggingface-hub:', huggingface_hub.__version__)"
+  "${PY_SHEETSAGE2}" -c "import os, site, glob; nvidia_libs = [p for sp in site.getsitepackages() for p in glob.glob(os.path.join(sp, 'nvidia', '*', 'lib'))]; os.environ['LD_LIBRARY_PATH'] = ':'.join(nvidia_libs + ([os.environ['LD_LIBRARY_PATH']] if os.environ.get('LD_LIBRARY_PATH') else [])); import torch, torchvision, transformers, tokenizers, huggingface_hub; print('torch:', torch.__version__, '| torchvision:', torchvision.__version__, '| transformers:', transformers.__version__, '| tokenizers:', tokenizers.__version__, '| huggingface-hub:', huggingface_hub.__version__)"
 }
 
 start_ui() {
