@@ -11,9 +11,9 @@ set -euo pipefail
 #   ./setup_yue2_sheetsage2.sh --restore    # Restore core .venv-sheetsage2 packages only
 #   ./setup_yue2_sheetsage2.sh --pin        # Save pinned packages to sheetsage2-pinned.txt
 #
-# Optional environment variables:
-#   YUE2_REPO_URL   -> yue2_groove repo URL if available (leave empty if unavailable)
+# Environment variables:
 #   YUE2_TORCH_SPEC -> PyTorch package spec (default: torch)
+#   YUE2_REPO_URL   -> yue2_groove repo URL if available (leave empty if unavailable)
 #   YUE2_HOST       -> UI host (default: 0.0.0.0)
 #   YUE2_PORT       -> UI port (default: 7860)
 #   YUE2_TAB        -> Initial UI tab (default: 1)
