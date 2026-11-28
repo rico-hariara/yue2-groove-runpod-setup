@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+script_v8 = """#!/usr/bin/env bash
 set -euo pipefail
 
 # ==============================================================================
@@ -40,7 +40,7 @@ PORT="${YUE2_PORT:-7860}"
 TAB="${YUE2_TAB:-1}"
 
 log() {
-  printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"
+  printf '[%s] %s\\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"
 }
 
 ensure_uv() {
@@ -107,17 +107,21 @@ install_sheetsage2_deps() {
   fi
 
   log "Installing ${TORCH_SPEC} and torchvision==${TORCHVISION_VER} from cu132 index..."
-  uv pip install --no-config --python "${PY_SHEETSAGE2}" \
-    --no-deps --force-reinstall \
-    --index-url "${TORCH_INDEX_URL}" \
-    "${TORCH_SPEC}" \
+  uv pip install --no-config --python "${PY_SHEETSAGE2}" \\
+    --no-deps --force-reinstall \\
+    --index-url "${TORCH_INDEX_URL}" \\
+    "${TORCH_SPEC}" \\
     "torchvision==${TORCHVISION_VER}"
 
+  log "Installing required runtime dependencies (typing-extensions, filelock, fsspec, sympy, networkx, jinja2, packaging, numpy, regex, requests, tqdm, pyyaml, safetensors)..."
+  uv pip install --no-config --python "${PY_SHEETSAGE2}" \\
+    typing-extensions filelock fsspec sympy networkx jinja2 packaging numpy regex requests tqdm pyyaml safetensors
+
   log "Aligning transformers==${TRANSFORMERS_VER}, tokenizers==${TOKENIZERS_VER}, huggingface-hub==${HF_HUB_VER}..."
-  uv pip install --no-config --python "${PY_SHEETSAGE2}" \
-    --no-deps --force-reinstall \
-    "transformers==${TRANSFORMERS_VER}" \
-    "tokenizers==${TOKENIZERS_VER}" \
+  uv pip install --no-config --python "${PY_SHEETSAGE2}" \\
+    --no-deps --force-reinstall \\
+    "transformers==${TRANSFORMERS_VER}" \\
+    "tokenizers==${TOKENIZERS_VER}" \\
     "huggingface-hub==${HF_HUB_VER}"
 }
 
@@ -128,8 +132,8 @@ pin_packages() {
     exit 1
   fi
   log "Saving pinned packages to ${PIN_FILE}..."
-  uv pip freeze --no-config --python "${PY_SHEETSAGE2}" \
-    | grep -E "^(torch|torchvision|transformers|tokenizers|huggingface-hub|mir-eval|pretty-midi)==" \
+  uv pip freeze --no-config --python "${PY_SHEETSAGE2}" \\
+    | grep -E "^(torch|torchvision|transformers|tokenizers|huggingface-hub|mir-eval|pretty-midi)==" \\
     > "${PIN_FILE}" || true
   cat "${PIN_FILE}"
 }
@@ -182,3 +186,11 @@ case "${MODE}" in
     exit 1
     ;;
 esac
+"""
+
+with open("setup_yue2_sheetsage2.sh", "w", encoding="utf-8", newline="\n") as f:
+    f.write(script_v8.lstrip())
+
+import subprocess
+res = subprocess.run(["bash", "-n", "setup_yue2_sheetsage2.sh"], capture_output=True, text=True)
+print("bash -n exit code:", res.returncode, "stderr:", res.stderr)
