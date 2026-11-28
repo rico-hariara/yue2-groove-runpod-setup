@@ -112,14 +112,15 @@ install_sheetsage2_deps() {
 }
 
 pin_packages() {
+  ensure_uv
   if [ ! -x "${PY_SHEETSAGE2}" ]; then
     log "ERROR: ${PY_SHEETSAGE2} tidak ditemukan."
     exit 1
   fi
   log "Menyimpan daftar paket kunci ke ${PIN_FILE}..."
-  "${PY_SHEETSAGE2}" -m pip freeze \
+  uv pip freeze --no-config --python "${PY_SHEETSAGE2}" \
     | grep -E "^(torch|torchvision|transformers|tokenizers|huggingface-hub|mir-eval|pretty-midi)==" \
-    > "${PIN_FILE}"
+    > "${PIN_FILE}" || true
   cat "${PIN_FILE}"
 }
 
