@@ -4,18 +4,18 @@ set -euo pipefail
 # ==============================================================================
 # yue2_groove & SheetSage2 Unified Setup Script (RunPod RTX 5090 / CUDA cu132)
 # ==============================================================================
-# Penggunaan:
+# Usage:
 #   chmod +x setup_yue2_sheetsage2.sh
-#   ./setup_yue2_sheetsage2.sh              # Setup penuh + verifikasi + jalankan UI
-#   ./setup_yue2_sheetsage2.sh --no-ui      # Setup penuh + verifikasi saja (tanpa UI)
-#   ./setup_yue2_sheetsage2.sh --restore    # Pulihkan paket kunci .venv-sheetsage2 saja
-#   ./setup_yue2_sheetsage2.sh --pin        # Simpan daftar paket kunci ke sheetsage2-pinned.txt
+#   ./setup_yue2_sheetsage2.sh              # Full setup + verification + start UI
+#   ./setup_yue2_sheetsage2.sh --no-ui      # Full setup + verification only (no UI)
+#   ./setup_yue2_sheetsage2.sh --restore    # Restore core .venv-sheetsage2 packages only
+#   ./setup_yue2_sheetsage2.sh --pin        # Save pinned packages to sheetsage2-pinned.txt
 #
-# Opsional environment variables:
-#   YUE2_REPO_URL  -> URL repo yue2_groove jika ada (kosongkan/lewati jika tidak ada)
-#   YUE2_HOST      -> Host UI (default: 0.0.0.0)
-#   YUE2_PORT      -> Port UI (default: 7860)
-#   YUE2_TAB       -> Tab awal UI (default: 1)
+# Optional environment variables:
+#   YUE2_REPO_URL  -> yue2_groove repo URL if available (leave empty/skip if unavailable)
+#   YUE2_HOST      -> UI host (default: 0.0.0.0)
+#   YUE2_PORT      -> UI port (default: 7860)
+#   YUE2_TAB       -> Initial UI tab (default: 1)
 # ==============================================================================
 
 WORKSPACE_DIR="/workspace"
@@ -43,8 +43,15 @@ log() {
 
 ensure_uv() {
   if ! command -v uv >/dev/null 2>&1; then
-    log "Menginstal uv..."
-    pip install --no-cache-dir uv
+    log "Installing uv..."
+    if command -v pip >/dev/null 2>&1; then
+      pip install --no-cache-dir uv
+    elif command -v python3 >/dev/null 2>&1 && python3 -m pip --version >/dev/null 2>&1; then
+      python3 -m pip install --no-cache-dir uv
+    else
+      curl -LsSf https://astral.sh/uv/install.sh | sh
+      export PATH="${HOME}/.local/bin:${PATH}"
+    fi
   fi
 }
 
@@ -52,23 +59,23 @@ prepare_workspace_dir() {
   mkdir -p "${WORKSPACE_DIR}"
 
   if [ -d "${REPO_DIR}" ]; then
-    log "Direktori ${REPO_DIR} sudah ada."
+    log "Directory ${REPO_DIR} already exists."
     cd "${REPO_DIR}"
     return 0
   fi
 
   if [ -n "${REPO_URL}" ]; then
-    log "Mencoba meng-clone dari ${REPO_URL}..."
+    log "Attempting to clone from ${REPO_URL}..."
     if GIT_TERMINAL_PROMPT=0 git clone "${REPO_URL}" "${REPO_DIR}"; then
-      log "Berhasil meng-clone ke ${REPO_DIR}."
+      log "Cloned successfully into ${REPO_DIR}."
       cd "${REPO_DIR}"
       return 0
     else
-      log "PERINGATAN: Gagal meng-clone ${REPO_URL} (mungkin tidak ada atau butuh autentikasi). Membuat folder ${REPO_DIR}..."
+      log "WARNING: Failed to clone ${REPO_URL} (may not exist or requires authentication). Creating folder ${REPO_DIR}..."
       mkdir -p "${REPO_DIR}"
     fi
   else
-    log "YUE2_REPO_URL tidak diset; membuat folder kerja ${REPO_DIR}..."
+    log "YUE2_REPO_URL is not set; creating working directory ${REPO_DIR}..."
     mkdir -p "${REPO_DIR}"
   fi
 
@@ -80,30 +87,30 @@ ensure_venvs() {
   cd "${REPO_DIR}"
 
   if [ ! -d "${VENV_MAIN}" ]; then
-    log "Membuat virtual environment utama di ${VENV_MAIN}..."
-    uv venv --python 3.12 "${VENV_MAIN}" || python3 -m venv "${VENV_MAIN}"
+    log "Creating main virtual environment at ${VENV_MAIN}..."
+    uv venv --seed --python 3.12 "${VENV_MAIN}" || python3 -m venv "${VENV_MAIN}"
   fi
 
   if [ ! -d "${VENV_SHEETSAGE2}" ]; then
-    log "Membuat virtual environment SheetSage2 di ${VENV_SHEETSAGE2}..."
-    uv venv --python 3.12 "${VENV_SHEETSAGE2}" || python3 -m venv "${VENV_SHEETSAGE2}"
+    log "Creating SheetSage2 virtual environment at ${VENV_SHEETSAGE2}..."
+    uv venv --seed --python 3.12 "${VENV_SHEETSAGE2}" || python3 -m venv "${VENV_SHEETSAGE2}"
   fi
 }
 
 install_sheetsage2_deps() {
   ensure_uv
   if [ ! -x "${PY_SHEETSAGE2}" ]; then
-    log "ERROR: ${PY_SHEETSAGE2} tidak ditemukan. Jalankan tanpa --restore terlebih dahulu."
+    log "ERROR: ${PY_SHEETSAGE2} not found. Run without --restore first."
     exit 1
   fi
 
-  log "Memasang torchvision==${TORCHVISION_VER} dari index cu132 (RTX 5090)..."
+  log "Installing torchvision==${TORCHVISION_VER} from cu132 index (RTX 5090)..."
   uv pip install --no-config --python "${PY_SHEETSAGE2}" \
     --no-deps --force-reinstall \
     --index-url "${TORCH_INDEX_URL}" \
     "torchvision==${TORCHVISION_VER}"
 
-  log "Menyelaraskan transformers==${TRANSFORMERS_VER}, tokenizers==${TOKENIZERS_VER}, huggingface-hub==${HF_HUB_VER}..."
+  log "Aligning transformers==${TRANSFORMERS_VER}, tokenizers==${TOKENIZERS_VER}, huggingface-hub==${HF_HUB_VER}..."
   uv pip install --no-config --python "${PY_SHEETSAGE2}" \
     --no-deps --force-reinstall \
     "transformers==${TRANSFORMERS_VER}" \
@@ -114,10 +121,10 @@ install_sheetsage2_deps() {
 pin_packages() {
   ensure_uv
   if [ ! -x "${PY_SHEETSAGE2}" ]; then
-    log "ERROR: ${PY_SHEETSAGE2} tidak ditemukan."
+    log "ERROR: ${PY_SHEETSAGE2} not found."
     exit 1
   fi
-  log "Menyimpan daftar paket kunci ke ${PIN_FILE}..."
+  log "Saving pinned packages to ${PIN_FILE}..."
   uv pip freeze --no-config --python "${PY_SHEETSAGE2}" \
     | grep -E "^(torch|torchvision|transformers|tokenizers|huggingface-hub|mir-eval|pretty-midi)==" \
     > "${PIN_FILE}" || true
@@ -125,13 +132,13 @@ pin_packages() {
 }
 
 verify_environment() {
-  log "Memverifikasi versi paket kunci di ${VENV_SHEETSAGE2}..."
+  log "Verifying core package versions in ${VENV_SHEETSAGE2}..."
   "${PY_SHEETSAGE2}" -c "import torch, torchvision, transformers, tokenizers, huggingface_hub; print('torch:', torch.__version__, '| torchvision:', torchvision.__version__, '| transformers:', transformers.__version__, '| tokenizers:', tokenizers.__version__, '| huggingface-hub:', huggingface_hub.__version__)"
 }
 
 start_ui() {
   cd "${REPO_DIR}"
-  log "Menjalankan yue2_groove web UI di ${HOST}:${PORT} (tab ${TAB})..."
+  log "Starting yue2_groove web UI on ${HOST}:${PORT} (tab ${TAB})..."
   if [ -x "${PY_MAIN}" ]; then
     exec "${PY_MAIN}" -m yue2_groove --host "${HOST}" --port "${PORT}" --tab "${TAB}"
   else
@@ -145,7 +152,7 @@ case "${MODE}" in
   --restore)
     install_sheetsage2_deps
     verify_environment
-    log "Pemulihan dependensi SheetSage2 selesai."
+    log "SheetSage2 dependency restore complete."
     ;;
   --pin)
     pin_packages
@@ -156,7 +163,7 @@ case "${MODE}" in
     install_sheetsage2_deps
     pin_packages
     verify_environment
-    log "Setup SheetSage2 selesai (mode --no-ui)."
+    log "SheetSage2 setup complete (--no-ui mode)."
     ;;
   full|"")
     prepare_workspace_dir
@@ -167,8 +174,8 @@ case "${MODE}" in
     start_ui
     ;;
   *)
-    echo "Opsi tidak dikenal: ${MODE}"
-    echo "Gunakan: $0 [--no-ui | --restore | --pin]"
+    echo "Unknown option: ${MODE}"
+    echo "Usage: $0 [--no-ui | --restore | --pin]"
     exit 1
     ;;
 esac
