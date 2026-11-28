@@ -66,7 +66,7 @@ PORT="${YUE2_PORT:-7860}"
 TAB="${YUE2_TAB:-1}"
 
 log() {
-  printf '[%s] %s\n' "$(date '+\%Y-\%m-\%d \%H:\%M:\%S')" "$*"
+  printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"
 }
 
 sync_git_repo() {
@@ -77,40 +77,40 @@ sync_git_repo() {
   mkdir -p "${target_dir}"
 
   if [ -z "${repo_url}" ]; then
-    log "${label} URL is empty; using existing directory${target_dir}."
+    log "${label} URL is empty; using existing directory ${target_dir}."
     return 0
   fi
 
   if [ -d "${target_dir}/.git" ]; then
-    log "Existing git repository detected for ${label} in${target_dir}; fetching updates..."
+    log "Existing git repository detected for ${label} in ${target_dir}; fetching updates..."
     if GIT_TERMINAL_PROMPT=0 git -C "${target_dir}" fetch --all --prune && GIT_TERMINAL_PROMPT=0 git -C "${target_dir}" pull --ff-only; then
-      log "Updated ${label} in${target_dir}."
+      log "Updated ${label} in ${target_dir}."
     else
-      log "WARNING: Could not fast-forward pull ${label} in${target_dir}; keeping current working tree."
+      log "WARNING: Could not fast-forward pull ${label} in ${target_dir}; keeping current working tree."
     fi
     return 0
   fi
 
   if [ -z "$(ls -A "${target_dir}" 2>/dev/null)" ]; then
-    log "Cloning ${label} from ${repo_url} into${target_dir}..."
+    log "Cloning ${label} from ${repo_url} into ${target_dir}..."
     if GIT_TERMINAL_PROMPT=0 git clone "${repo_url}" "${target_dir}"; then
-      log "Cloned ${label} into${target_dir}."
+      log "Cloned ${label} into ${target_dir}."
     else
-      log "WARNING: Failed to clone ${label} from${repo_url}."
+      log "WARNING: Failed to clone ${label} from ${repo_url}."
     fi
   else
-    log "Initializing git repository in non-empty ${target_dir} for${label}..."
+    log "Initializing git repository in non-empty ${target_dir} for ${label}..."
     GIT_TERMINAL_PROMPT=0 git -C "${target_dir}" init
-    git -C "${target_dir}" remote add origin "${repo_url}" 2>/dev/null \vert{}\vert{} git -C "${target_dir}" remote set-url origin "${repo_url}"
+    git -C "${target_dir}" remote add origin "${repo_url}" 2>/dev/null || git -C "${target_dir}" remote set-url origin "${repo_url}"
     if GIT_TERMINAL_PROMPT=0 git -C "${target_dir}" fetch --all --prune; then
       if git -C "${target_dir}" show-ref --verify --quiet refs/remotes/origin/main; then
         git -C "${target_dir}" checkout -B main origin/main
       elif git -C "${target_dir}" show-ref --verify --quiet refs/remotes/origin/master; then
         git -C "${target_dir}" checkout -B master origin/master
       fi
-      log "Checked out ${label} source into${target_dir}."
+      log "Checked out ${label} source into ${target_dir}."
     else
-      log "WARNING: Failed to fetch ${label} from${repo_url}."
+      log "WARNING: Failed to fetch ${label} from ${repo_url}."
     fi
   fi
 }
@@ -191,14 +191,14 @@ install_torch_into_venv() {
   fi
 
   if [ -n "${TORCHVISION_VER}" ]; then
-    log "Installing ${TORCH_SPEC} and torchvision==${TORCHVISION_VER} from ${TORCH_INDEX_URL} into${target_python}..."
+    log "Installing ${TORCH_SPEC} and torchvision==${TORCHVISION_VER} from ${TORCH_INDEX_URL} into ${target_python}..."
     uv pip install --no-config --python "${target_python}" \
       "${reinstall_args[@]}" \
       --index-url "${TORCH_INDEX_URL}" \
       "${TORCH_SPEC}" \
       "torchvision==${TORCHVISION_VER}"
   else
-    log "Installing ${TORCH_SPEC} and matching torchvision from ${TORCH_INDEX_URL} into${target_python}..."
+    log "Installing ${TORCH_SPEC} and matching torchvision from ${TORCH_INDEX_URL} into ${target_python}..."
     uv pip install --no-config --python "${target_python}" \
       "${reinstall_args[@]}" \
       --index-url "${TORCH_INDEX_URL}" \
@@ -212,11 +212,147 @@ install_torch_into_venv() {
 install_main_app_deps() {
   cd "${REPO_DIR}"
 
-  if [ -f "${YUE_DIR}/pyproject.toml" ] \vert{}\vert{} [ -f "${YUE_DIR}/setup.py" ]; then
-    log "Installing YuE package from ${YUE_DIR} into${VENV_MAIN}..."
+  if [ -f "${YUE_DIR}/pyproject.toml" ] || [ -f "${YUE_DIR}/setup.py" ]; then
+    log "Installing YuE package from ${YUE_DIR} into ${VENV_MAIN}..."
     uv pip install --no-config --python "${PY_MAIN}" "${YUE_DIR}" --no-build-isolation || \
       uv pip install --no-config --python "${PY_MAIN}" "${YUE_DIR}" || \
       log "WARNING: Could not install YuE package automatically; check ${YUE_DIR} requirements if needed."
   elif [ -f "${YUE_DIR}/requirements.txt" ]; then
-    log "Installing YuE requirements from ${YUE_DIR}/requirements.txt into${VENV_MAIN}..."
-    uv pip install --no-config --python "${PY_MAIN}"
+    log "Installing YuE requirements from ${YUE_DIR}/requirements.txt into ${VENV_MAIN}..."
+    uv pip install --no-config --python "${PY_MAIN}" -r "${YUE_DIR}/requirements.txt" || \
+      log "WARNING: Some YuE requirements failed to install; inspect ${YUE_DIR}/requirements.txt."
+  fi
+
+  if [ -f "pyproject.toml" ] || [ -f "setup.py" ]; then
+    log "Found packaging manifest in ${REPO_DIR}; installing yue2_groove into ${VENV_MAIN}..."
+    uv pip install --no-config --python "${PY_MAIN}" -e . --no-build-isolation || \
+      uv pip install --no-config --python "${PY_MAIN}" -e .
+  elif [ -f "requirements.txt" ]; then
+    log "Found requirements.txt in ${REPO_DIR}; installing dependencies into ${VENV_MAIN}..."
+    uv pip install --no-config --python "${PY_MAIN}" --force-reinstall --no-cache -r requirements.txt
+  else
+    log "No packaging or requirements file found in ${REPO_DIR}; inspect repository files before main app install."
+  fi
+
+  install_torch_into_venv "${PY_MAIN}" 1
+}
+
+# Step 4b: Fresh install of SheetSage2 dependencies on every RunPod Community run
+# so ephemeral container environments always get a clean, consistent build.
+install_sheetsage2_deps() {
+  ensure_uv
+  if [ ! -x "${PY_SHEETSAGE2}" ]; then
+    log "ERROR: ${PY_SHEETSAGE2} not found. Run full setup first."
+    exit 1
+  fi
+
+  install_torch_into_venv "${PY_SHEETSAGE2}" 1
+
+  log "Installing core runtime dependencies into ${VENV_SHEETSAGE2}..."
+  uv pip install --no-config --python "${PY_SHEETSAGE2}" \
+    --force-reinstall --no-cache \
+    typing-extensions filelock fsspec sympy networkx jinja2 packaging numpy regex requests tqdm pyyaml safetensors
+
+  log "Aligning transformers==${TRANSFORMERS_VER}, tokenizers==${TOKENIZERS_VER}, huggingface-hub==${HF_HUB_VER}..."
+  uv pip install --no-config --python "${PY_SHEETSAGE2}" \
+    --no-deps --force-reinstall \
+    "transformers==${TRANSFORMERS_VER}" \
+    "tokenizers==${TOKENIZERS_VER}" \
+    "huggingface-hub==${HF_HUB_VER}"
+}
+
+pin_packages() {
+  ensure_uv
+  if [ ! -x "${PY_SHEETSAGE2}" ]; then
+    log "ERROR: ${PY_SHEETSAGE2} not found."
+    exit 1
+  fi
+  log "Saving pinned packages to ${PIN_FILE}..."
+  uv pip freeze --no-config --python "${PY_SHEETSAGE2}" \
+    | grep -E '^(torch|torchvision|transformers|tokenizers|huggingface-hub|mir-eval|pretty-midi)==' \
+    > "${PIN_FILE}" || true
+  cat "${PIN_FILE}"
+}
+
+# Step 6a: Verify installed package versions, CUDA availability, and GPU details.
+# Fails fast if CUDA is unavailable so broken RunPod nodes are caught immediately.
+verify_environment() {
+  log "Verifying core package versions and GPU availability in ${VENV_SHEETSAGE2}..."
+  "${PY_SHEETSAGE2}" -c "
+import os, sys, site, glob
+nvidia_libs = [p for sp in site.getsitepackages() for p in glob.glob(os.path.join(sp, 'nvidia', '*', 'lib'))]
+if nvidia_libs:
+    os.environ['LD_LIBRARY_PATH'] = ':'.join(nvidia_libs + ([os.environ['LD_LIBRARY_PATH']] if os.environ.get('LD_LIBRARY_PATH') else []))
+import torch, torchvision, transformers, tokenizers, huggingface_hub
+print('torch:', torch.__version__, '| torchvision:', torchvision.__version__, '| transformers:', transformers.__version__, '| tokenizers:', tokenizers.__version__, '| huggingface-hub:', huggingface_hub.__version__)
+cuda_ok = torch.cuda.is_available()
+print('cuda_available:', cuda_ok, '| cuda_version:', torch.version.cuda)
+if not cuda_ok:
+    print('ERROR: CUDA is not available inside this container (check NVIDIA_VISIBLE_DEVICES or RunPod host driver).', file=sys.stderr)
+    sys.exit(1)
+props = torch.cuda.get_device_properties(0)
+print('gpu_name:', torch.cuda.get_device_name(0), '| vram_gb:', round(props.total_memory / (1024**3), 2))
+"
+
+  if [ -x "${PY_MAIN}" ]; then
+    log "Checking CUDA availability inside main app environment ${VENV_MAIN}..."
+    "${PY_MAIN}" -c "
+import torch
+print('main_venv_torch:', torch.__version__, '| cuda_available:', torch.cuda.is_available(), '| cuda_version:', torch.version.cuda)
+" || true
+  fi
+}
+
+# Step 6b: Launch yue2_groove UI if available.
+start_ui() {
+  cd "${REPO_DIR}"
+
+  if [ -x "${PY_MAIN}" ] && "${PY_MAIN}" -c "import yue2_groove" >/dev/null 2>&1; then
+    log "Starting yue2_groove web UI on ${HOST}:${PORT} (tab ${TAB})..."
+    exec "${PY_MAIN}" -m yue2_groove --host "${HOST}" --port "${PORT}" --tab "${TAB}"
+  elif command -v python3 >/dev/null 2>&1 && python3 -c "import yue2_groove" >/dev/null 2>&1; then
+    log "Starting yue2_groove web UI via system python3 on ${HOST}:${PORT} (tab ${TAB})..."
+    exec python3 -m yue2_groove --host "${HOST}" --port "${PORT}" --tab "${TAB}"
+  else
+    log "WARNING: yue2_groove module is not available yet; skipping UI launch."
+  fi
+}
+
+MODE="${1:-full}"
+
+case "${MODE}" in
+  --restore)
+    check_cuda_compatibility
+    install_sheetsage2_deps
+    verify_environment
+    log "SheetSage2 dependency restore complete."
+    ;;
+  --pin)
+    pin_packages
+    ;;
+  --no-ui)
+    check_cuda_compatibility
+    prepare_workspace_dir
+    ensure_venvs
+    install_main_app_deps
+    install_sheetsage2_deps
+    pin_packages
+    verify_environment
+    log "Setup complete (--no-ui mode)."
+    ;;
+  full|"")
+    check_cuda_compatibility
+    prepare_workspace_dir
+    ensure_venvs
+    install_main_app_deps
+    install_sheetsage2_deps
+    pin_packages
+    verify_environment
+    start_ui
+    ;;
+  *)
+    echo "Unknown option: ${MODE}"
+    echo "Usage: $0 [--no-ui | --restore | --pin]"
+    exit 1
+    ;;
+esac
