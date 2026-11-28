@@ -7,6 +7,7 @@
   * [Optional Script Modes](#optional-script-modes)
 * [What the Setup Script Does](#what-the-setup-script-does)
   * [Technical Execution Order](#technical-execution-order)
+* [Automatic Restart Recovery (Auto-Start)](#automatic-restart-recovery-auto-start)
 * [Creating a Beginner-Friendly RunPod Pod](#creating-a-beginner-friendly-runpod-pod)
   * [Optional Environment Variables](#optional-environment-variables)
 * [Keeping Up With Future AI & System Updates](#keeping-up-with-future-ai--system-updates)
@@ -31,8 +32,8 @@ Once `setup_yue2_sheetsage2.sh` is downloaded, you can also run specific modes d
 
 | Command | Purpose |
 | :--- | :--- |
-| `./setup_yue2_sheetsage2.sh` | Full setup, environment verification, and web UI launch on port `7860`. |
-| `./setup_yue2_sheetsage2.sh --no-ui` | Full setup and verification only, without launching the web UI. |
+| `./setup_yue2_sheetsage2.sh` | Full setup, environment verification, auto-start configuration, and web UI launch on port `7860`. |
+| `./setup_yue2_sheetsage2.sh --no-ui` | Full setup, verification, and auto-start configuration without launching the web UI immediately. |
 | `./setup_yue2_sheetsage2.sh --restore` | Reinstall and re-verify core `.venv-sheetsage2` packages. |
 | `./setup_yue2_sheetsage2.sh --pin` | Export pinned `.venv-sheetsage2` package versions to `sheetsage2-pinned.txt`. |
 
@@ -50,7 +51,19 @@ The `setup_yue2_sheetsage2.sh` script automates the entire environment build ins
 4. **GPU-Aligned Dependencies & Runtime Helpers:**
    * Installs `YuE`, `yue2_groove`, `hf_transfer`, and `cu128` PyTorch wheels (`torch`, `torchvision`, `torchaudio`) into `.venv`.
    * Installs the matching `cu128` PyTorch stack, core runtime packages, `hf_transfer`, `pretty_midi`, `mir_eval`, and pinned `transformers`, `tokenizers`, and `huggingface-hub` versions into `.venv-sheetsage2`.
-5. **Transcription Wiring, Verification & UI Launch:** Exports `YUE2_GROOVE_SHEETSAGE_PYTHON` pointing to `.venv-sheetsage2/bin/python`, saves pinned versions to `sheetsage2-pinned.txt`, verifies CUDA and package imports across both environments, and launches the web interface on `0.0.0.0:7860` (unless `--no-ui` is used).
+5. **Transcription Wiring, Verification, Auto-Start & UI Launch:** Exports `YUE2_GROOVE_SHEETSAGE_PYTHON` pointing to `.venv-sheetsage2/bin/python`, saves pinned versions to `sheetsage2-pinned.txt`, verifies CUDA and package imports across both environments, installs the persistent auto-start launcher, and launches the web interface on `0.0.0.0:7860` (unless `--no-ui` is used).
+
+## Automatic Restart Recovery (Auto-Start)
+
+If your pod restarts—for example after running out of memory during a heavy generation or transcription job—you do not want to lose time reopening the terminal and typing startup commands again before accessing **HTTP Service [Port 7860]**.
+
+* **Persistent Launcher in `/workspace`:** The setup script creates `/workspace/start_yue2_groove.sh` on the persistent `/workspace` volume disk, preconfigured with `UV_LINK_MODE=copy` and `YUE2_GROOVE_SHEETSAGE_PYTHON`, and hooks it into startup scripts (`/root/.bashrc` and `/etc/rc.local` when present) so it launches in the background without starting duplicate instances if port `7860` is already active.
+* **Allow Time for Model Preload:** After a pod restarts, the launcher waits for GPU readiness and begins preloading models in the background. If opening **Connect → Connect to HTTP Service [Port 7860]** immediately shows a temporary connection error, wait a moment for model loading to finish and refresh the page.
+* **Checking Auto-Start Logs:** To inspect background startup progress or troubleshoot after a restart, open the terminal and run:
+
+```bash
+tail -n 30 /workspace/yue2_groove_ui.log
+```
 
 ## Creating a Beginner-Friendly RunPod Pod
 
