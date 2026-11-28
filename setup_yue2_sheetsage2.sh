@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+script_v6 = """#!/usr/bin/env bash
 set -euo pipefail
 
 # ==============================================================================
@@ -28,6 +28,7 @@ PY_MAIN="${VENV_MAIN}/bin/python"
 PIN_FILE="${REPO_DIR}/sheetsage2-pinned.txt"
 
 TORCH_INDEX_URL="https://download.pytorch.org/whl/cu132"
+TORCH_SPEC="${YUE2_TORCH_SPEC:-torch}"
 TORCHVISION_VER="0.29.2+cu132"
 TRANSFORMERS_VER="4.49.0"
 TOKENIZERS_VER="0.21.4"
@@ -104,17 +105,18 @@ install_sheetsage2_deps() {
     exit 1
   fi
 
-  log "Installing torchvision==${TORCHVISION_VER} from cu132 index (RTX 5090)..."
-  uv pip install --no-config --python "${PY_SHEETSAGE2}" \
-    --no-deps --force-reinstall \
-    --index-url "${TORCH_INDEX_URL}" \
+  log "Installing ${TORCH_SPEC} and torchvision==${TORCHVISION_VER} from cu132 index (RTX 5090)..."
+  uv pip install --no-config --python "${PY_SHEETSAGE2}" \\
+    --no-deps --force-reinstall \\
+    --index-url "${TORCH_INDEX_URL}" \\
+    "${TORCH_SPEC}" \\
     "torchvision==${TORCHVISION_VER}"
 
   log "Aligning transformers==${TRANSFORMERS_VER}, tokenizers==${TOKENIZERS_VER}, huggingface-hub==${HF_HUB_VER}..."
-  uv pip install --no-config --python "${PY_SHEETSAGE2}" \
-    --no-deps --force-reinstall \
-    "transformers==${TRANSFORMERS_VER}" \
-    "tokenizers==${TOKENIZERS_VER}" \
+  uv pip install --no-config --python "${PY_SHEETSAGE2}" \\
+    --no-deps --force-reinstall \\
+    "transformers==${TRANSFORMERS_VER}" \\
+    "tokenizers==${TOKENIZERS_VER}" \\
     "huggingface-hub==${HF_HUB_VER}"
 }
 
@@ -125,8 +127,8 @@ pin_packages() {
     exit 1
   fi
   log "Saving pinned packages to ${PIN_FILE}..."
-  uv pip freeze --no-config --python "${PY_SHEETSAGE2}" \
-    | grep -E "^(torch|torchvision|transformers|tokenizers|huggingface-hub|mir-eval|pretty-midi)==" \
+  uv pip freeze --no-config --python "${PY_SHEETSAGE2}" \\
+    | grep -E "^(torch|torchvision|transformers|tokenizers|huggingface-hub|mir-eval|pretty-midi)==" \\
     > "${PIN_FILE}" || true
   cat "${PIN_FILE}"
 }
@@ -179,3 +181,9 @@ case "${MODE}" in
     exit 1
     ;;
 esac
+"""
+
+with open("setup_yue2_sheetsage2-v6.sh", "w", encoding="utf-8") as f:
+    f.write(script_v6.lstrip())
+
+print("Generated setup_yue2_sheetsage2-v6.sh successfully.")
