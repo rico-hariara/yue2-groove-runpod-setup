@@ -1,4 +1,4 @@
-script_v8 = """#!/usr/bin/env bash
+script_v9 = """#!/usr/bin/env bash
 set -euo pipefail
 
 # ==============================================================================
@@ -113,8 +113,9 @@ install_sheetsage2_deps() {
     "${TORCH_SPEC}" \\
     "torchvision==${TORCHVISION_VER}"
 
-  log "Installing required runtime dependencies (typing-extensions, filelock, fsspec, sympy, networkx, jinja2, packaging, numpy, regex, requests, tqdm, pyyaml, safetensors)..."
+  log "Installing runtime dependencies into ${VENV_SHEETSAGE2}..."
   uv pip install --no-config --python "${PY_SHEETSAGE2}" \\
+    --force-reinstall --no-cache \\
     typing-extensions filelock fsspec sympy networkx jinja2 packaging numpy regex requests tqdm pyyaml safetensors
 
   log "Aligning transformers==${TRANSFORMERS_VER}, tokenizers==${TOKENIZERS_VER}, huggingface-hub==${HF_HUB_VER}..."
@@ -189,7 +190,7 @@ esac
 """
 
 with open("setup_yue2_sheetsage2.sh", "w", encoding="utf-8", newline="\n") as f:
-    f.write(script_v8.lstrip())
+    f.write(script_v9.lstrip())
 
 import subprocess
 res = subprocess.run(["bash", "-n", "setup_yue2_sheetsage2.sh"], capture_output=True, text=True)
