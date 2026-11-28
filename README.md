@@ -1,30 +1,21 @@
 # YUE2 Groove & SheetSage2 RunPod Setup
 
+## Table of Contents
+
+* [Why This Setup Script Exists](#why-this-setup-script-exists)
+* [Single Copy-Paste Command for RunPod](#single-copy-paste-command-for-runpod)
+  * [Optional Script Modes](#optional-script-modes)
+* [What the Setup Script Does](#what-the-setup-script-does)
+  * [Technical Execution Order](#technical-execution-order)
+* [Creating a Beginner-Friendly RunPod Pod](#creating-a-beginner-friendly-runpod-pod)
+  * [Optional Environment Variables](#optional-environment-variables)
+* [Keeping Up With Future AI & System Updates](#keeping-up-with-future-ai--system-updates)
+
 ## Why This Setup Script Exists
 
 Running AI music generation and audio transcription tools locally often demands expensive hardware and hours of troubleshooting Linux packages, Python environments, and CUDA wheel mismatches. This repository is built specifically for beginners and everyday music creators who are not comfortable navigating Linux internals, Python virtual environments, or dependency conflicts.
 
 By renting a cloud GPU on RunPod only when you want to create, anyone can enjoy **YUE2 Groove** without buying an expensive local GPU or memorizing complicated terminal workflows. Once the environment is ready, you can not only **generate brand-new music from scratch**, but also **create unlimited covers and remixes** using built-in audio transcription workflows.
-
----
-
-## What the Setup Script Does
-
-The `setup_yue2_sheetsage2.sh` script automates the entire environment build inside `/workspace` so you can focus on making music instead of debugging installation errors.
-
-### Technical Execution Order
-
-1. **Early CUDA & GPU Check:** Verifies `nvidia-smi` and GPU availability up front and stops immediately if the pod lacks a working GPU or CUDA runtime.
-2. **Workspace & Repository Sync:** Clones or updates `/workspace/yue2_groove` (`deadjoe/yue2_groove`) and `/workspace/YuE` (`multimodal-art-projection/YuE`).
-3. **Isolated Python 3.12 Environments:** Creates two clean virtual environments inside `/workspace/yue2_groove` using `uv` (with `UV_LINK_MODE=copy` to prevent cross-filesystem hardlink warnings on `/workspace`):
-   * `.venv` for the main YUE2 Groove web app and YuE.
-   * `.venv-sheetsage2` for isolated SheetSage2 audio transcription.
-4. **GPU-Aligned Dependencies & Runtime Helpers:**
-   * Installs `YuE`, `yue2_groove`, `hf_transfer`, and `cu128` PyTorch wheels (`torch`, `torchvision`, `torchaudio`) into `.venv`.
-   * Installs the matching `cu128` PyTorch stack, core runtime packages, `hf_transfer`, `pretty_midi`, `mir_eval`, and pinned `transformers`, `tokenizers`, and `huggingface-hub` versions into `.venv-sheetsage2`.
-5. **Transcription Wiring, Verification & UI Launch:** Exports `YUE2_GROOVE_SHEETSAGE_PYTHON` pointing to `.venv-sheetsage2/bin/python`, saves pinned versions to `sheetsage2-pinned.txt`, verifies CUDA and package imports across both environments, and launches the web interface on `0.0.0.0:7860` (unless `--no-ui` is used).
-
----
 
 ## Single Copy-Paste Command for RunPod
 
@@ -45,7 +36,21 @@ Once `setup_yue2_sheetsage2.sh` is downloaded, you can also run specific modes d
 | `./setup_yue2_sheetsage2.sh --restore` | Reinstall and re-verify core `.venv-sheetsage2` packages. |
 | `./setup_yue2_sheetsage2.sh --pin` | Export pinned `.venv-sheetsage2` package versions to `sheetsage2-pinned.txt`. |
 
----
+## What the Setup Script Does
+
+The `setup_yue2_sheetsage2.sh` script automates the entire environment build inside `/workspace` so you can focus on making music instead of debugging installation errors.
+
+### Technical Execution Order
+
+1. **Early CUDA & GPU Check:** Verifies `nvidia-smi` and GPU availability up front and stops immediately if the pod lacks a working GPU or CUDA runtime.
+2. **Workspace & Repository Sync:** Clones or updates `/workspace/yue2_groove` (`deadjoe/yue2_groove`) and `/workspace/YuE` (`multimodal-art-projection/YuE`).
+3. **Isolated Python 3.12 Environments:** Creates two clean virtual environments inside `/workspace/yue2_groove` using `uv` (with `UV_LINK_MODE=copy` to prevent cross-filesystem hardlink warnings on `/workspace`):
+   * `.venv` for the main YUE2 Groove web app and YuE.
+   * `.venv-sheetsage2` for isolated SheetSage2 audio transcription.
+4. **GPU-Aligned Dependencies & Runtime Helpers:**
+   * Installs `YuE`, `yue2_groove`, `hf_transfer`, and `cu128` PyTorch wheels (`torch`, `torchvision`, `torchaudio`) into `.venv`.
+   * Installs the matching `cu128` PyTorch stack, core runtime packages, `hf_transfer`, `pretty_midi`, `mir_eval`, and pinned `transformers`, `tokenizers`, and `huggingface-hub` versions into `.venv-sheetsage2`.
+5. **Transcription Wiring, Verification & UI Launch:** Exports `YUE2_GROOVE_SHEETSAGE_PYTHON` pointing to `.venv-sheetsage2/bin/python`, saves pinned versions to `sheetsage2-pinned.txt`, verifies CUDA and package imports across both environments, and launches the web interface on `0.0.0.0:7860` (unless `--no-ui` is used).
 
 ## Creating a Beginner-Friendly RunPod Pod
 
@@ -69,8 +74,6 @@ You can override defaults before invoking the script if needed:
 | `YUE2_TORCH_INDEX_URL` | `https://download.pytorch.org/whl/cu128` | PyTorch wheel index URL (`cu128` by default). |
 | `YUE2_GROOVE_SHEETSAGE_PYTHON` | `/workspace/yue2_groove/.venv-sheetsage2/bin/python` | Python executable used by SheetSage2 transcription. |
 | `YUE2_HOST` / `YUE2_PORT` | `0.0.0.0` / `7860` | Web UI bind address and port. |
-
----
 
 ## Keeping Up With Future AI & System Updates
 
