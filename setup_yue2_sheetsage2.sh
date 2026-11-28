@@ -1,4 +1,4 @@
-script_v6 = """#!/usr/bin/env bash
+#!/usr/bin/env bash
 set -euo pipefail
 
 # ==============================================================================
@@ -13,6 +13,7 @@ set -euo pipefail
 #
 # Optional environment variables:
 #   YUE2_REPO_URL  -> yue2_groove repo URL if available (leave empty/skip if unavailable)
+#   YUE2_TORCH_SPEC -> PyTorch spec (default: torch)
 #   YUE2_HOST      -> UI host (default: 0.0.0.0)
 #   YUE2_PORT      -> UI port (default: 7860)
 #   YUE2_TAB       -> Initial UI tab (default: 1)
@@ -39,7 +40,7 @@ PORT="${YUE2_PORT:-7860}"
 TAB="${YUE2_TAB:-1}"
 
 log() {
-  echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*"
+  printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"
 }
 
 ensure_uv() {
@@ -72,7 +73,7 @@ prepare_workspace_dir() {
       cd "${REPO_DIR}"
       return 0
     else
-      log "WARNING: Failed to clone ${REPO_URL} (may not exist or requires authentication). Creating folder ${REPO_DIR}..."
+      log "WARNING: Failed to clone ${REPO_URL}. Creating folder ${REPO_DIR}..."
       mkdir -p "${REPO_DIR}"
     fi
   else
@@ -105,18 +106,18 @@ install_sheetsage2_deps() {
     exit 1
   fi
 
-  log "Installing ${TORCH_SPEC} and torchvision==${TORCHVISION_VER} from cu132 index (RTX 5090)..."
-  uv pip install --no-config --python "${PY_SHEETSAGE2}" \\
-    --no-deps --force-reinstall \\
-    --index-url "${TORCH_INDEX_URL}" \\
-    "${TORCH_SPEC}" \\
+  log "Installing ${TORCH_SPEC} and torchvision==${TORCHVISION_VER} from cu132 index..."
+  uv pip install --no-config --python "${PY_SHEETSAGE2}" \
+    --no-deps --force-reinstall \
+    --index-url "${TORCH_INDEX_URL}" \
+    "${TORCH_SPEC}" \
     "torchvision==${TORCHVISION_VER}"
 
   log "Aligning transformers==${TRANSFORMERS_VER}, tokenizers==${TOKENIZERS_VER}, huggingface-hub==${HF_HUB_VER}..."
-  uv pip install --no-config --python "${PY_SHEETSAGE2}" \\
-    --no-deps --force-reinstall \\
-    "transformers==${TRANSFORMERS_VER}" \\
-    "tokenizers==${TOKENIZERS_VER}" \\
+  uv pip install --no-config --python "${PY_SHEETSAGE2}" \
+    --no-deps --force-reinstall \
+    "transformers==${TRANSFORMERS_VER}" \
+    "tokenizers==${TOKENIZERS_VER}" \
     "huggingface-hub==${HF_HUB_VER}"
 }
 
@@ -127,8 +128,8 @@ pin_packages() {
     exit 1
   fi
   log "Saving pinned packages to ${PIN_FILE}..."
-  uv pip freeze --no-config --python "${PY_SHEETSAGE2}" \\
-    | grep -E "^(torch|torchvision|transformers|tokenizers|huggingface-hub|mir-eval|pretty-midi)==" \\
+  uv pip freeze --no-config --python "${PY_SHEETSAGE2}" \
+    | grep -E "^(torch|torchvision|transformers|tokenizers|huggingface-hub|mir-eval|pretty-midi)==" \
     > "${PIN_FILE}" || true
   cat "${PIN_FILE}"
 }
@@ -181,9 +182,3 @@ case "${MODE}" in
     exit 1
     ;;
 esac
-"""
-
-with open("setup_yue2_sheetsage2-v6.sh", "w", encoding="utf-8") as f:
-    f.write(script_v6.lstrip())
-
-print("Generated setup_yue2_sheetsage2-v6.sh successfully.")
