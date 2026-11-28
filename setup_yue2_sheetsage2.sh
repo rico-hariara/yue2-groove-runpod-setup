@@ -7,14 +7,20 @@ set -euo pipefail
 # Penggunaan:
 #   chmod +x setup_yue2_sheetsage2.sh
 #   ./setup_yue2_sheetsage2.sh              # Setup penuh + verifikasi + jalankan UI
-#   ./setup_yue2_sheetsage2.sh --no-ui      # Setup penuh + verifikasi saja (tanpa jalankan UI)
+#   ./setup_yue2_sheetsage2.sh --no-ui      # Setup penuh + verifikasi saja (tanpa UI)
 #   ./setup_yue2_sheetsage2.sh --restore    # Pulihkan paket kunci .venv-sheetsage2 saja
 #   ./setup_yue2_sheetsage2.sh --pin        # Simpan daftar paket kunci ke sheetsage2-pinned.txt
+#
+# Opsional environment variables:
+#   YUE2_REPO_URL  -> URL repo yue2_groove jika ada (kosongkan/lewati jika tidak ada)
+#   YUE2_HOST      -> Host UI (default: 0.0.0.0)
+#   YUE2_PORT      -> Port UI (default: 7860)
+#   YUE2_TAB       -> Tab awal UI (default: 1)
 # ==============================================================================
 
 WORKSPACE_DIR="/workspace"
 REPO_DIR="${WORKSPACE_DIR}/yue2_groove"
-REPO_URL="${YUE2_REPO_URL:-https://github.com/yue2-groove/yue2_groove.git}"
+REPO_URL="${YUE2_REPO_URL:-}"
 VENV_MAIN="${REPO_DIR}/.venv"
 VENV_SHEETSAGE2="${REPO_DIR}/.venv-sheetsage2"
 PY_SHEETSAGE2="${VENV_SHEETSAGE2}/bin/python"
@@ -42,14 +48,30 @@ ensure_uv() {
   fi
 }
 
-clone_or_update_repo() {
+prepare_workspace_dir() {
   mkdir -p "${WORKSPACE_DIR}"
-  if [ ! -d "${REPO_DIR}" ]; then
-    log "Meng-clone repositori yue2_groove ke ${REPO_DIR}..."
-    git clone "${REPO_URL}" "${REPO_DIR}"
-  else
-    log "Repositori ${REPO_DIR} sudah ada."
+
+  if [ -d "${REPO_DIR}" ]; then
+    log "Direktori ${REPO_DIR} sudah ada."
+    cd "${REPO_DIR}"
+    return 0
   fi
+
+  if [ -n "${REPO_URL}" ]; then
+    log "Mencoba meng-clone dari ${REPO_URL}..."
+    if GIT_TERMINAL_PROMPT=0 git clone "${REPO_URL}" "${REPO_DIR}"; then
+      log "Berhasil meng-clone ke ${REPO_DIR}."
+      cd "${REPO_DIR}"
+      return 0
+    else
+      log "PERINGATAN: Gagal meng-clone ${REPO_URL} (mungkin tidak ada atau butuh autentikasi). Membuat folder ${REPO_DIR}..."
+      mkdir -p "${REPO_DIR}"
+    fi
+  else
+    log "YUE2_REPO_URL tidak diset; membuat folder kerja ${REPO_DIR}..."
+    mkdir -p "${REPO_DIR}"
+  fi
+
   cd "${REPO_DIR}"
 }
 
@@ -76,10 +98,17 @@ install_sheetsage2_deps() {
   fi
 
   log "Memasang torchvision==${TORCHVISION_VER} dari index cu132 (RTX 5090)..."
-  uv pip install --no-config --python "${PY_SHEETSAGE2}"     --no-deps --force-reinstall     --index-url "${TORCH_INDEX_URL}"     "torchvision==${TORCHVISION_VER}"
+  uv pip install --no-config --python "${PY_SHEETSAGE2}" \
+    --no-deps --force-reinstall \
+    --index-url "${TORCH_INDEX_URL}" \
+    "torchvision==${TORCHVISION_VER}"
 
   log "Menyelaraskan transformers==${TRANSFORMERS_VER}, tokenizers==${TOKENIZERS_VER}, huggingface-hub==${HF_HUB_VER}..."
-  uv pip install --no-config --python "${PY_SHEETSAGE2}"     --no-deps --force-reinstall     "transformers==${TRANSFORMERS_VER}"     "tokenizers==${TOKENIZERS_VER}"     "huggingface-hub==${HF_HUB_VER}"
+  uv pip install --no-config --python "${PY_SHEETSAGE2}" \
+    --no-deps --force-reinstall \
+    "transformers==${TRANSFORMERS_VER}" \
+    "tokenizers==${TOKENIZERS_VER}" \
+    "huggingface-hub==${HF_HUB_VER}"
 }
 
 pin_packages() {
@@ -88,7 +117,9 @@ pin_packages() {
     exit 1
   fi
   log "Menyimpan daftar paket kunci ke ${PIN_FILE}..."
-  "${PY_SHEETSAGE2}" -m pip freeze     | grep -E "^(torch|torchvision|transformers|tokenizers|huggingface-hub|mir-eval|pretty-midi)=="     > "${PIN_FILE}"
+  "${PY_SHEETSAGE2}" -m pip freeze \
+    | grep -E "^(torch|torchvision|transformers|tokenizers|huggingface-hub|mir-eval|pretty-midi)==" \
+    > "${PIN_FILE}"
   cat "${PIN_FILE}"
 }
 
@@ -119,7 +150,7 @@ case "${MODE}" in
     pin_packages
     ;;
   --no-ui)
-    clone_or_update_repo
+    prepare_workspace_dir
     ensure_venvs
     install_sheetsage2_deps
     pin_packages
@@ -127,7 +158,7 @@ case "${MODE}" in
     log "Setup SheetSage2 selesai (mode --no-ui)."
     ;;
   full|"")
-    clone_or_update_repo
+    prepare_workspace_dir
     ensure_venvs
     install_sheetsage2_deps
     pin_packages
