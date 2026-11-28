@@ -15,9 +15,9 @@ export UV_LINK_MODE=copy
 #
 # Execution order for full setup:
 #   1. Check host/container CUDA & GPU availability early (fail-fast)
-#   2. Prepare /workspace/yue2_groove and pull source from REPO_URL first
+#   2. Prepare /workspace/yue2_groove & /workspace/YuE from source repos
 #   3. Create .venv and .venv-sheetsage2 virtual environments (Python 3.12)
-#   4. Install YuE & yue2_groove into .venv + align cu128 PyTorch in .venv
+#   4. Install YuE, yue2_groove, and hf_transfer into .venv + align cu128 PyTorch
 #   5. Fresh install SheetSage2 deps into .venv-sheetsage2
 #   6. Save pinned packages, verify environment, and launch UI (unless --no-ui)
 #
@@ -158,8 +158,7 @@ ensure_uv() {
   fi
 }
 
-# Step 2: /workspace exists by default on RunPod; ensure target directories exist
-# and pull source code from REPO_URL (and YuE_REPO_URL) before venv creation.
+# Step 2: Prepare /workspace/yue2_groove and /workspace/YuE before venv creation.
 prepare_workspace_dir() {
   sync_git_repo "${REPO_DIR}" "${REPO_URL}" "yue2_groove"
   sync_git_repo "${YUE_DIR}" "${YUE_REPO_URL}" "YuE"
@@ -207,8 +206,8 @@ install_torch_into_venv() {
   fi
 }
 
-# Step 4a: Install YuE (when available) and main application dependencies into .venv,
-# then align PyTorch in .venv to TORCH_INDEX_URL so CUDA matches the host driver.
+# Step 4a: Install YuE, yue2_groove, and hf_transfer into .venv, then align
+# PyTorch in .venv to TORCH_INDEX_URL so CUDA matches the host driver.
 install_main_app_deps() {
   cd "${REPO_DIR}"
 
@@ -233,6 +232,10 @@ install_main_app_deps() {
   else
     log "No packaging or requirements file found in ${REPO_DIR}; inspect repository files before main app install."
   fi
+
+  log "Installing hf_transfer into ${VENV_MAIN} for fast Hugging Face downloads..."
+  uv pip install --no-config --python "${PY_MAIN}" hf_transfer || \
+    log "WARNING: Failed to install hf_transfer; falling back to standard huggingface_hub transfer."
 
   install_torch_into_venv "${PY_MAIN}" 1
 }
@@ -295,10 +298,16 @@ print('gpu_name:', torch.cuda.get_device_name(0), '| vram_gb:', round(props.tota
 "
 
   if [ -x "${PY_MAIN}" ]; then
-    log "Checking CUDA availability inside main app environment ${VENV_MAIN}..."
+    log "Checking CUDA availability and hf_transfer inside main app environment ${VENV_MAIN}..."
     "${PY_MAIN}" -c "
 import torch
-print('main_venv_torch:', torch.__version__, '| cuda_available:', torch.cuda.is_available(), '| cuda_version:', torch.version.cuda)
+has_hf_transfer = False
+try:
+    import hf_transfer  # noqa: F401
+    has_hf_transfer = True
+except ImportError:
+    pass
+print('main_venv_torch:', torch.__version__, '| cuda_available:', torch.cuda.is_available(), '| cuda_version:', torch.version.cuda, '| hf_transfer:', has_hf_transfer)
 " || true
   fi
 }
